@@ -1,10 +1,180 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createPortal } from "react-dom";
+import { useExcalidrawAPI } from "@excalidraw/excalidraw";
+
 import { IconButton } from "@excalidraw/excalidraw/components/IconButton";
+
+import type { ExcalidrawImageElement } from "@excalidraw/element/types";
 
 import { roomId } from "./diceHistoryApi";
 import "./CastleStage.scss";
+
+type BoardImage = {
+  src: string;
+  element: ExcalidrawImageElement;
+  name: string;
+};
+
+function PortraitPicker({
+  side,
+  busy,
+  onPick,
+  onClose,
+}: {
+  side: "left" | "right";
+  busy: boolean;
+  onPick: (source: File | BoardImage) => void;
+  onClose: () => void;
+}) {
+  const api = useExcalidrawAPI();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  const images = useMemo(() => {
+    const files = api?.getFiles();
+    const elements = api?.getSceneElements() || [];
+    const captions = new Map<string, string>();
+    const entries = new Map<string, BoardImage>();
+    for (const el of elements) {
+      if (el.type === "text" && !el.isDeleted && el.text.trim()) {
+        for (const group of el.groupIds) {
+          if (!captions.has(group)) {
+            captions.set(group, el.text.trim());
+          }
+        }
+      }
+    }
+    for (const element of elements) {
+      if (
+        element.type !== "image" ||
+        element.isDeleted ||
+        !element.fileId ||
+        element.opacity === 0
+      ) {
+        continue;
+      }
+      const src = files?.[element.fileId]?.dataURL;
+      if (!src?.startsWith("data:image/")) {
+        continue;
+      }
+      const key = JSON.stringify([element.fileId, element.crop, element.scale]);
+      const name =
+        element.groupIds.map((g) => captions.get(g)).find(Boolean) || "";
+      if (!entries.has(key) || (!entries.get(key)?.name && name)) {
+        entries.set(key, { src, element, name });
+      }
+    }
+    return Array.from(entries.values());
+  }, [api]);
+  return (
+    <dialog
+      ref={dialog}
+      className="castle-picker"
+      aria-labelledby="castle-picker-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) {
+          onClose();
+        }
+      }}
+    >
+      <header>
+        <h2 id="castle-picker-title">
+          {side === "left" ? "Портрет слева" : "Портрет справа"}
+        </h2>
+        <button
+          disabled={busy}
+          onClick={onClose}
+          aria-label="Закрыть выбор портрета"
+        >
+          ×
+        </button>
+      </header>
+      <div className="castle-source">
+        <strong>С текущей доски · {images.length}</strong>
+        <label>
+          С компьютера
+          <input
+            hidden
+            disabled={busy}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) {
+                onPick(file);
+              }
+            }}
+          />
+        </label>
+      </div>
+      {images.length === 0 ? (
+        <p>
+          На доске пока нет загруженных изображений. Добавьте картинку на доску
+          или выберите файл с компьютера.
+        </p>
+      ) : (
+        <div className="castle-gallery">
+          {images.map(({ src, element, name }, index) => {
+            const { crop, scale } = element;
+            return (
+              <button
+                key={element.id}
+                disabled={busy}
+                onClick={() => onPick({ src, element, name })}
+                title={name || undefined}
+                aria-label={name || `Изображение ${index + 1}`}
+              >
+                <span style={{ transform: `scale(${scale[0]},${scale[1]})` }}>
+                  <i
+                    style={
+                      crop
+                        ? {
+                            width: `min(100cqw, ${
+                              (100 * crop.width) / crop.height
+                            }cqh)`,
+                            aspectRatio: `${crop.width}/${crop.height}`,
+                            height: "auto",
+                          }
+                        : undefined
+                    }
+                  >
+                    <img
+                      loading="lazy"
+                      decoding="async"
+                      src={src}
+                      alt=""
+                      style={
+                        crop
+                          ? {
+                              objectFit: "fill",
+                              width: `${
+                                (100 * crop.naturalWidth) / crop.width
+                              }%`,
+                              height: `${
+                                (100 * crop.naturalHeight) / crop.height
+                              }%`,
+                              left: `${(-100 * crop.x) / crop.width}%`,
+                              top: `${(-100 * crop.y) / crop.height}%`,
+                            }
+                          : undefined
+                      }
+                    />
+                  </i>
+                </span>
+                {name && <small>{name}</small>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </dialog>
+  );
+}
 
 type Scene = {
   id: string;
@@ -37,6 +207,7 @@ function Room({ slot, shared }: Slot & { shared: boolean }) {
   const [hasFrame, setHasFrame] = useState(false);
   const [error, setError] = useState("");
   const [login, setLogin] = useState(false);
+  const [picker, setPicker] = useState<"left" | "right" | null>(null);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [html, setHtml] = useState("");
@@ -234,18 +405,47 @@ function Room({ slot, shared }: Slot & { shared: boolean }) {
       command({ frame: scene.frame });
     }
   }, [ready, host, scene?.frame]);
-  async function portrait(side: string, file: File) {
+  async function portrait(side: string, source: File | BoardImage) {
+    if (busy) {
+      return;
+    }
     setBusy(true);
+    setPicker(null);
     try {
-      const bitmap = await createImageBitmap(file);
+      const file = source instanceof File;
+      const image = new Image();
+      image.src = file ? URL.createObjectURL(source) : source.src;
+      try {
+        await image.decode();
+      } finally {
+        if (file) {
+          URL.revokeObjectURL(image.src);
+        }
+      }
       const canvas = document.createElement("canvas");
-      const scale = Math.min(1, 900 / bitmap.height, 650 / bitmap.width);
-      canvas.width = bitmap.width * scale;
-      canvas.height = bitmap.height * scale;
-      canvas
-        .getContext("2d")!
-        .drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      bitmap.close();
+      const crop = file ? null : source.element.crop;
+      const sx = crop ? image.naturalWidth / crop.naturalWidth : 1;
+      const sy = crop ? image.naturalHeight / crop.naturalHeight : 1;
+      const w = crop ? crop.width * sx : image.naturalWidth;
+      const h = crop ? crop.height * sy : image.naturalHeight;
+      const scale = Math.min(1, 900 / h, 650 / w);
+      canvas.width = Math.max(1, Math.round(w * scale));
+      canvas.height = Math.max(1, Math.round(h * scale));
+      const ctx = canvas.getContext("2d")!;
+      const [x, y] = file ? [1, 1] : source.element.scale;
+      ctx.translate(x < 0 ? canvas.width : 0, y < 0 ? canvas.height : 0);
+      ctx.scale(x, y);
+      ctx.drawImage(
+        image,
+        (crop?.x || 0) * sx,
+        (crop?.y || 0) * sy,
+        w,
+        h,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      );
       await updatePortrait(side, canvas.toDataURL("image/webp", 0.86));
       setError("");
     } catch {
@@ -377,6 +577,14 @@ function Room({ slot, shared }: Slot & { shared: boolean }) {
             <img key={side} className={side} src={scene[side]} alt="" />
           ),
       )}
+      {host && picker && (
+        <PortraitPicker
+          side={picker}
+          busy={busy}
+          onPick={(source) => void portrait(picker, source)}
+          onClose={() => setPicker(null)}
+        />
+      )}
       {host && (
         <div className="castle-tools">
           <select
@@ -403,22 +611,9 @@ function Room({ slot, shared }: Slot & { shared: boolean }) {
           </select>
           {(["left", "right"] as const).map((side) => (
             <span key={side}>
-              <label>
+              <button disabled={busy} onClick={() => setPicker(side)}>
                 {side === "left" ? "Портрет слева" : "Портрет справа"}
-                <input
-                  hidden
-                  disabled={busy}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) {
-                      void portrait(side, f);
-                    }
-                    e.target.value = "";
-                  }}
-                />
-              </label>
+              </button>
               {scene[side] && (
                 <button
                   disabled={busy}

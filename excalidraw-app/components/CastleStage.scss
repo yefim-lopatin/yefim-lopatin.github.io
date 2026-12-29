@@ -51,7 +51,7 @@
     border: 0;
     position: absolute;
   }
-  img {
+  > img {
     position: absolute;
     bottom: 0;
     max-height: 68vh;
@@ -89,5 +89,86 @@
   }
   .castle-status {
     pointer-events: none;
+  }
+}
+.castle-picker {
+  color: #f7f8fb;
+  background: #161c29;
+  border: 1px solid #ffffff30;
+  border-radius: 18px;
+  padding: 18px;
+  width: min(760px, 88vw);
+  max-height: 80vh;
+  box-sizing: border-box;
+  &[open] {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  &::backdrop {
+    background: #080b14b8;
+  }
+  header,
+  .castle-source {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  h2 {
+    margin: 0;
+    font-size: 18px;
+  }
+  .castle-source {
+    color: #bfc9dc;
+  }
+  .castle-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr));
+    gap: 10px;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .castle-gallery button {
+    padding: 5px;
+    min-width: 0;
+    align-self: start;
+  }
+  .castle-gallery button:hover,
+  .castle-gallery button:focus-visible {
+    border-color: #85d4be;
+  }
+  .castle-gallery i {
+    display: block;
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    height: 100%;
+  }
+  .castle-gallery span {
+    display: grid;
+    place-items: center;
+    container-type: size;
+    position: relative;
+    overflow: hidden;
+    border-radius: 6px;
+    aspect-ratio: 3/4;
+    background: #0d121d;
+  }
+  .castle-gallery img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+  }
+  small {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin: 5px;
   }
 }
