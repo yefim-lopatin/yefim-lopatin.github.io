@@ -1,3 +1,4 @@
+import { stageRequest } from "./stage.mjs";
 import { createServer } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
@@ -28,6 +29,8 @@ createServer(async (req, res) => {
   };
   if (req.url === "/api/dice-history/owner" && req.method === "POST")
     return send(authorized(req) ? 200 : 403, {});
+  if (req.url.startsWith("/api/dice-history/stage/"))
+    return stageRequest(req, res, send, authorized);
   const room = req.headers["x-dice-room"];
   if (
     req.url !== "/api/dice-history" ||

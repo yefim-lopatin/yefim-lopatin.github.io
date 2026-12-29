@@ -10,7 +10,7 @@ export type DiceHistoryEntry = {
   time: number;
 };
 
-const roomId = async () => {
+export const roomId = async () => {
   let room = location.hash.startsWith("#room=") ? location.hash : "";
   if (!room) {
     room =

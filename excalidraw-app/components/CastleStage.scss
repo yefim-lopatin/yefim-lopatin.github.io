@@ -1,0 +1,90 @@
+.castle-start,
+.castle-stage {
+  position: fixed;
+  z-index: 10001;
+  color: #fff;
+  font: 14px system-ui, sans-serif;
+  button,
+  select,
+  label,
+  input {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    background: #242a39;
+    border: 1px solid #ffffff36;
+    border-radius: 9px;
+    padding: 8px 11px;
+  }
+  label {
+    display: inline-block;
+  }
+  button:hover,
+  label:hover,
+  select:hover {
+    background: #414b63;
+  }
+  button:disabled {
+    opacity: 0.55;
+  }
+}
+.castle-start {
+  right: 14px;
+  top: 80px;
+  z-index: 5;
+  form {
+    display: grid;
+    gap: 7px;
+    padding: 12px;
+    border-radius: 12px;
+    background: #171c29;
+  }
+}
+.castle-stage {
+  inset: 0;
+  background: #090e17;
+  display: grid;
+  place-items: center;
+  iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    position: absolute;
+  }
+  img {
+    position: absolute;
+    bottom: 0;
+    max-height: 68vh;
+    max-width: 38vw;
+    pointer-events: none;
+    filter: drop-shadow(0 6px 20px #0009);
+  }
+  .left {
+    left: 2vw;
+  }
+  .right {
+    right: 2vw;
+  }
+  .castle-tools,
+  .castle-status {
+    position: absolute;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    background: #111725ed;
+    padding: 8px;
+    border-radius: 14px;
+  }
+  .castle-tools {
+    top: 10px;
+    max-width: 95vw;
+    select {
+      max-width: 42vw;
+    }
+  }
+  .castle-status {
+    pointer-events: none;
+  }
+}

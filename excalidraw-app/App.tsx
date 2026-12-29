@@ -80,6 +80,8 @@ import type {
 import type { ResolutionType } from "@excalidraw/common/utility-types";
 import type { ResolvablePromise } from "@excalidraw/common/utils";
 
+import { CastleStage } from "./components/CastleStage";
+
 import CustomStats from "./CustomStats";
 import {
   Provider,
@@ -947,6 +949,7 @@ const ExcalidrawWrapper = () => {
         "is-collaborating": isCollaborating,
       })}
     >
+      <CastleStage />
       <Excalidraw
         validateEmbeddable={true}
         viewportStatusFrame={viewportStatusFrame}
