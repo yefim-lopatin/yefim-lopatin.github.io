@@ -379,6 +379,7 @@ const initializeScene = async (opts: {
 const ExcalidrawWrapper = () => {
   const excalidrawAPI = useExcalidrawAPI();
 
+  const [stageSlot, setStageSlot] = useState<HTMLDivElement | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
   const isCollabDisabled = isRunningInIframe();
 
@@ -949,7 +950,7 @@ const ExcalidrawWrapper = () => {
         "is-collaborating": isCollaborating,
       })}
     >
-      <CastleStage />
+      <CastleStage slot={stageSlot} />
       <Excalidraw
         validateEmbeddable={true}
         viewportStatusFrame={viewportStatusFrame}
@@ -1040,6 +1041,7 @@ const ExcalidrawWrapper = () => {
         }}
       >
         <ToolbarAction>
+          <div ref={setStageSlot} style={{ display: "contents" }} />
           <DiceRoller
             excalidrawAPI={excalidrawAPI}
             getUsername={() =>

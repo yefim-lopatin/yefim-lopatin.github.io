@@ -1,4 +1,11 @@
 import { createReadStream, existsSync } from "node:fs";
+const validFrame = (frame) =>
+  Array.isArray(frame) && frame.length === 18 && frame.every(Number.isFinite);
+const validImage = (image) =>
+  !(
+    typeof image !== "string" ||
+    (image && !/^data:image\/webp;base64,[a-zA-Z0-9+/=]+$/.test(image))
+  );
 const live = new Map(),
   listeners = new Map();
 const event = (res, data) =>
@@ -39,7 +46,8 @@ export async function stageRequest(req, res, send, authorized) {
     return;
   }
   if (req.method === "GET" && action === "model") {
-    if (!live.has(room) || !existsSync("Hogwarts.html")) return send(404, {});
+    if ((!live.has(room) && !authorized(req)) || !existsSync("Hogwarts.html"))
+      return send(404, {});
     res.writeHead(200, {
       "Content-Type": "application/octet-stream",
       "X-Content-Type-Options": "nosniff",
@@ -57,13 +65,19 @@ export async function stageRequest(req, res, send, authorized) {
       body += part;
       if (body.length > 1048576) return send(413, {});
     }
-    const { id, frame, side, image } = JSON.parse(body);
+    const { id, frame, side, image, left = "", right = "" } = JSON.parse(body);
     if (typeof id !== "string" || !/^[-a-f0-9]{36}$/.test(id))
       return send(400, {});
     let scene = live.get(room);
     if (action === "open" && !scene) {
       if (!existsSync("Hogwarts.html")) return send(503, {});
-      scene = { state: { id, left: "", right: "", frame: null } };
+      if (
+        !validImage(left) ||
+        !validImage(right) ||
+        (frame != null && !validFrame(frame))
+      )
+        return send(400, {});
+      scene = { state: { id, left, right, frame: frame ?? null } };
       live.set(room, scene);
       publish(room, scene.state);
     }
@@ -73,20 +87,11 @@ export async function stageRequest(req, res, send, authorized) {
       return send(200, {});
     }
     if (action === "frame") {
-      if (
-        !Array.isArray(frame) ||
-        frame.length !== 18 ||
-        !frame.every(Number.isFinite)
-      )
-        return send(400, {});
+      if (!validFrame(frame)) return send(400, {});
       scene.state.frame = frame;
       publish(room, { id, frame });
     } else if (action === "portrait") {
-      if (
-        !["left", "right"].includes(side) ||
-        typeof image !== "string" ||
-        (image && !/^data:image\/webp;base64,[a-zA-Z0-9+/=]+$/.test(image))
-      )
+      if (!["left", "right"].includes(side) || !validImage(image))
         return send(400, {});
       scene.state[side] = image;
       publish(room, { id, [side]: image });

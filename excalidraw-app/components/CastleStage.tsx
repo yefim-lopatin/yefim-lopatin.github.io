@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { createPortal } from "react-dom";
+import { IconButton } from "@excalidraw/excalidraw/components/IconButton";
+
 import { roomId } from "./diceHistoryApi";
 import "./CastleStage.scss";
 
@@ -14,18 +17,24 @@ const views =
     "|",
   );
 const storage = "dice-history-owner-key";
-export function CastleStage() {
+type Slot = { slot: HTMLDivElement | null };
+export function CastleStage({ slot }: Slot) {
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
     const timer = setInterval(() => setHash(location.hash), 500);
     return () => clearInterval(timer);
   }, []);
-  return hash.startsWith("#room=") ? <Room key={hash} /> : null;
+  return <Room key={hash} slot={slot} shared={hash.startsWith("#room=")} />;
 }
-function Room() {
+function Room({ slot, shared }: Slot & { shared: boolean }) {
   const [url, setUrl] = useState("");
-  const [scene, setScene] = useState<Scene | null>(null);
-  const [owner, setOwner] = useState("");
+  const [broadcast, setScene] = useState<Scene | null>(null);
+  const [draft, setDraft] = useState<Scene | null>(null);
+  const scene = draft || broadcast;
+  const owner = draft?.id || "";
+  const showing = !!draft && broadcast?.id === owner;
+  const frameRef = useRef<number[] | null>(null);
+  const [hasFrame, setHasFrame] = useState(false);
   const [error, setError] = useState("");
   const [login, setLogin] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -40,7 +49,7 @@ function Room() {
     void roomId().then((r) => setUrl(`/api/dice-history/stage/${r}/`));
   }, []);
   useEffect(() => {
-    if (!url) {
+    if (!url || !shared) {
       return;
     }
     const events = new EventSource(`${url}events`);
@@ -56,7 +65,7 @@ function Room() {
     events.onopen = () => setError("");
     events.onerror = () => setError("Связь со сценой прервана. Подключаемся…");
     return () => events.close();
-  }, [url]);
+  }, [url, shared]);
   const post = useCallback(
     async (
       action: string,
@@ -90,9 +99,18 @@ function Room() {
     }
     setBusy(true);
     const session = crypto.randomUUID();
-    setOwner(session);
+
     try {
-      await post("open", {}, session, key);
+      const response = await fetch("/api/dice-history/owner", {
+        method: "POST",
+        headers: { "X-Owner-Key": key },
+      });
+      if (!response.ok) {
+        throw new Error("Проверьте ключ ведущего");
+      }
+      frameRef.current = null;
+      setHasFrame(false);
+      setDraft({ id: session, left: "", right: "", frame: null });
       sessionStorage.setItem(storage, key);
       setLogin(false);
       setError("");
@@ -109,7 +127,12 @@ function Room() {
     }
     const abort = new AbortController();
     const load = async () => {
-      const result = await fetch(`${url}model`, { signal: abort.signal });
+      const result = await fetch(`${url}model`, {
+        signal: abort.signal,
+        headers: host
+          ? { "X-Owner-Key": sessionStorage.getItem(storage) || "" }
+          : {},
+      });
       if (!result.ok) {
         throw new Error();
       }
@@ -133,7 +156,7 @@ function Room() {
       setHtml("");
       setReady(false);
     };
-  }, [id, url]);
+  }, [id, url, host]);
   useEffect(() => {
     if (!host) {
       return;
@@ -162,23 +185,34 @@ function Room() {
         }
       }
     }
+    if (showing && frameRef.current) {
+      pending = frameRef.current;
+      void flush();
+    }
     const receive = (e: MessageEvent) => {
       if (
         e.source === iframe.current?.contentWindow &&
         e.data?.castle === "frame"
       ) {
+        frameRef.current = e.data.frame;
+        setHasFrame(true);
+        if (!showing) {
+          return;
+        }
         pending = e.data.frame;
         void flush();
       }
     };
     window.addEventListener("message", receive);
-    const beat = setInterval(() => post("beat").catch(report), 10000);
+    const beat = showing
+      ? setInterval(() => post("beat").catch(report), 10000)
+      : undefined;
     return () => {
       active = false;
       clearInterval(beat);
       window.removeEventListener("message", receive);
     };
-  }, [host, post]);
+  }, [host, post, showing]);
   useEffect(() => {
     const receive = (e: MessageEvent) => {
       if (e.source !== iframe.current?.contentWindow) {
@@ -212,10 +246,7 @@ function Room() {
         .getContext("2d")!
         .drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       bitmap.close();
-      await post("portrait", {
-        side,
-        image: canvas.toDataURL("image/webp", 0.86),
-      });
+      await updatePortrait(side, canvas.toDataURL("image/webp", 0.86));
       setError("");
     } catch {
       setError("Не удалось показать портрет. Выберите другое изображение.");
@@ -223,42 +254,97 @@ function Room() {
       setBusy(false);
     }
   }
-  if (!url) {
-    return null;
+  async function updatePortrait(side: string, image: string) {
+    if (showing) {
+      await post("portrait", { side, image });
+    }
+    setDraft((old) => (old ? { ...old, [side]: image } : null));
+  }
+  async function toggle(close = false) {
+    if (!draft || busy) {
+      return;
+    }
+    setBusy(true);
+    try {
+      if (showing) {
+        await post("close");
+        setScene(null);
+      } else if (!close) {
+        await post("open", {
+          frame: frameRef.current,
+          left: draft.left,
+          right: draft.right,
+        });
+      }
+      if (close) {
+        setDraft(null);
+      }
+      setError("");
+    } catch (e) {
+      report(e);
+    } finally {
+      setBusy(false);
+    }
   }
   if (!scene) {
     return (
-      <div className="castle-start">
-        {login ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void open(
-                String(new FormData(e.currentTarget).get("key")).trim(),
-              );
-            }}
-          >
-            <input
-              type="password"
-              name="key"
-              placeholder="Ключ ведущего"
-              required
-            />
-            <button disabled={busy}>Открыть сцену</button>
-            <button type="button" onClick={() => setLogin(false)}>
-              Отмена
-            </button>
-            {error && <div>{error}</div>}
-          </form>
-        ) : (
-          <button
-            disabled={busy}
-            onClick={() => open(sessionStorage.getItem(storage) || "")}
-          >
-            🏰 Сцена
-          </button>
+      <>
+        {slot &&
+          createPortal(
+            <IconButton
+              type="toggle"
+              checked={login}
+              aria-label="Сцена"
+              title="Сцена · Хогвартс"
+              disabled={!url || busy}
+              style={{ pointerEvents: "auto" }}
+              onSelect={() =>
+                login
+                  ? setLogin(false)
+                  : void open(sessionStorage.getItem(storage) || "")
+              }
+              icon={
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                >
+                  <path d="M3 21V8h4v4h3V6l2-4 2 4v6h3V8h4v13H3Zm0-13V5m4 3V5m10 3V5m4 3V5M10 21v-3a2 2 0 0 1 4 0v3" />
+                </svg>
+              }
+            />,
+            slot,
+          )}
+        {login && (
+          <div className="castle-start">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void open(
+                  String(new FormData(e.currentTarget).get("key")).trim(),
+                );
+              }}
+            >
+              <input
+                type="password"
+                name="key"
+                placeholder="Ключ ведущего"
+                required
+              />
+              <button disabled={busy}>Открыть сцену</button>
+              <button type="button" onClick={() => setLogin(false)}>
+                Отмена
+              </button>
+              {error && <div>{error}</div>}
+            </form>
+          </div>
         )}
-      </div>
+      </>
     );
   }
   const ratio = !host && scene.frame?.[17];
@@ -339,17 +425,27 @@ function Room() {
                   aria-label={
                     side === "left" ? "Убрать слева" : "Убрать справа"
                   }
-                  onClick={() =>
-                    post("portrait", { side, image: "" }).catch(report)
-                  }
+                  onClick={() => updatePortrait(side, "").catch(report)}
                 >
                   ×
                 </button>
               )}
             </span>
           ))}
-          <button onClick={() => post("close").catch(report)}>
-            Завершить показ
+          <strong>{showing ? "Игроки видят сцену" : "Только вы"}</strong>
+          {shared ? (
+            <button
+              className="castle-share"
+              disabled={busy || (!showing && (!ready || !hasFrame))}
+              onClick={() => toggle()}
+            >
+              {showing ? "Скрыть от игроков" : "Показать игрокам"}
+            </button>
+          ) : (
+            <span>Для показа откройте общую комнату</span>
+          )}
+          <button disabled={busy} onClick={() => toggle(true)}>
+            Закрыть сцену
           </button>
         </div>
       )}
