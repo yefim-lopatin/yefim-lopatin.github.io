@@ -16,6 +16,9 @@ type BoardImage = {
   name: string;
 };
 
+const normalizeName = (text: string) =>
+  text.toLowerCase().replace(/ё/g, "е").trim().replace(/\s+/g, " ");
+
 function PortraitPicker({
   side,
   busy,
@@ -28,23 +31,26 @@ function PortraitPicker({
   onClose: () => void;
 }) {
   const api = useExcalidrawAPI();
+  const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const node = dialog.current!;
     node.showModal();
+    search.current?.focus();
     return () => node.close();
   }, []);
   const images = useMemo(() => {
     const files = api?.getFiles();
     const elements = api?.getSceneElements() || [];
-    const captions = new Map<string, string>();
-    const entries = new Map<string, BoardImage>();
+    const captions = new Map<string, string[]>();
+    const entries = new Map<string, BoardImage & { names: string[] }>();
     for (const el of elements) {
       if (el.type === "text" && !el.isDeleted && el.text.trim()) {
         for (const group of el.groupIds) {
-          if (!captions.has(group)) {
-            captions.set(group, el.text.trim());
-          }
+          const labels = captions.get(group) || [];
+          labels.push(el.text.trim());
+          captions.set(group, labels);
         }
       }
     }
@@ -62,14 +68,25 @@ function PortraitPicker({
         continue;
       }
       const key = JSON.stringify([element.fileId, element.crop, element.scale]);
-      const name =
-        element.groupIds.map((g) => captions.get(g)).find(Boolean) || "";
-      if (!entries.has(key) || (!entries.get(key)?.name && name)) {
-        entries.set(key, { src, element, name });
-      }
+      const labels =
+        element.groupIds.map((g) => captions.get(g)).find(Boolean) || [];
+      const previous = entries.get(key);
+      const names = Array.from(
+        new Set([...(previous?.names || []), ...labels]),
+      );
+      entries.set(key, { src, element, name: names[0] || "", names });
     }
     return Array.from(entries.values());
   }, [api]);
+  const term = normalizeName(query);
+  const results = term
+    ? images.flatMap((image) => {
+        const name = image.names.find((label) =>
+          normalizeName(label).includes(term),
+        );
+        return name ? [{ ...image, name }] : [];
+      })
+    : images;
   return (
     <dialog
       ref={dialog}
@@ -95,7 +112,10 @@ function PortraitPicker({
         </button>
       </header>
       <div className="castle-source">
-        <strong>С текущей доски · {images.length}</strong>
+        <strong aria-live="polite">
+          С текущей доски ·{" "}
+          {term ? `${results.length} из ${images.length}` : images.length}
+        </strong>
         <label>
           С компьютера
           <input
@@ -112,14 +132,31 @@ function PortraitPicker({
           />
         </label>
       </div>
+      {images.length > 0 && (
+        <input
+          className="castle-search"
+          type="search"
+          ref={search}
+          aria-label="Поиск по имени персонажа"
+          placeholder="Имя или фамилия персонажа"
+          autoComplete="off"
+          value={query}
+          onChange={(e) => setQuery(e.currentTarget.value)}
+        />
+      )}
       {images.length === 0 ? (
         <p>
           На доске пока нет загруженных изображений. Добавьте картинку на доску
           или выберите файл с компьютера.
         </p>
+      ) : results.length === 0 ? (
+        <p>
+          Совпадений нет. Проверьте имя или очистите поиск. Поиск работает по
+          подписям в группе с портретом.
+        </p>
       ) : (
-        <div className="castle-gallery">
-          {images.map(({ src, element, name }, index) => {
+        <div className="castle-gallery" key={term}>
+          {results.map(({ src, element, name }, index) => {
             const { crop, scale } = element;
             return (
               <button
@@ -495,6 +532,7 @@ function Room({ slot, shared }: Slot & { shared: boolean }) {
               type="toggle"
               checked={login}
               aria-label="Сцена"
+              className="castle-launch"
               title="Сцена · Хогвартс"
               disabled={!url || busy}
               style={{ pointerEvents: "auto" }}
@@ -504,18 +542,21 @@ function Room({ slot, shared }: Slot & { shared: boolean }) {
                   : void open(sessionStorage.getItem(storage) || "")
               }
               icon={
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                >
-                  <path d="M3 21V8h4v4h3V6l2-4 2 4v6h3V8h4v13H3Zm0-13V5m4 3V5m10 3V5m4 3V5M10 21v-3a2 2 0 0 1 4 0v3" />
-                </svg>
+                <>
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  >
+                    <path d="M3 21V8h4v4h3V6l2-4 2 4v6h3V8h4v13H3Zm0-13V5m4 3V5m10 3V5m4 3V5M10 21v-3a2 2 0 0 1 4 0v3" />
+                  </svg>
+                  <span>Сцена</span>
+                </>
               }
             />,
             slot,

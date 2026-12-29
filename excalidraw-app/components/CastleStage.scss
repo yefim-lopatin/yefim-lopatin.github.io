@@ -172,3 +172,31 @@
     margin: 5px;
   }
 }
+.excalidraw .ToolIcon.castle-launch .ToolIcon__icon {
+  width: auto;
+  padding: 0 9px;
+  gap: 5px;
+  background: var(--color-primary-light);
+  color: var(--color-primary-darker);
+  font: 600 13px system-ui, sans-serif;
+  @media (max-width: 850px) {
+    padding: 0;
+    width: var(--lg-button-size);
+    span {
+      display: none;
+    }
+  }
+}
+.castle-picker .castle-search {
+  cursor: text;
+  width: 100%;
+  box-sizing: border-box;
+  color-scheme: dark;
+  &::placeholder {
+    color: #bdc6d9;
+  }
+  &:focus {
+    outline: 2px solid #85d4be;
+    outline-offset: 1px;
+  }
+}
